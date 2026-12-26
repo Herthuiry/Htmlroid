@@ -1,0 +1,19 @@
+{
+  "languages": [
+    {
+      "grammar": "textmate/syntaxes/html.tmLanguage.json",
+      "name": "html",
+      "scopeName": "text.html.basic"
+    },
+    {
+      "grammar": "textmate/syntaxes/css.tmLanguage.json",
+      "name": "css",
+      "scopeName": "source.css"
+    },
+    {
+      "grammar": "textmate/syntaxes/JavaScript.tmLanguage.json",
+      "name": "javascript",
+      "scopeName": "source.js"
+    }
+  ]
+}
