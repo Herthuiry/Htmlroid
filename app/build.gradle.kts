@@ -15,8 +15,8 @@ android {
         applicationId = "com.herthuiry.htmlroid.app"
         minSdk = 24
         targetSdk = 37
-        versionCode = 202612262
-        versionName = "1.0 preview-2.1"
+        versionCode = 202701021
+        versionName = "1.0 preview-3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -70,4 +70,5 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.0")
     implementation("androidx.navigation:navigation-compose:2.9.4")
     implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.datastore:datastore-preferences:1.1.1")
 }

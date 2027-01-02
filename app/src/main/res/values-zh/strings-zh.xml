@@ -1,0 +1,30 @@
+<resources>
+    <string name="app_name">Htmlroid</string>
+    <string name="themeMode">主题模式</string>
+    <string name="chooseEditorThemeSubtitle">选择编辑器的外观主题</string>
+    <string name="light">浅色</string>
+    <string name="dark">深色</string>
+    <string name="inputTips">请输入内容</string>
+    <string name="confirm">确定</string>
+    <string name="cancel">取消</string>
+    <string name="settings">设置</string>
+    <string name="tips">提示</string>
+    <string name="refresh">刷新</string>
+    <string name="preview">预览</string>
+    <string name="changeLog">Htmlroid 1.0 preview-3\n更新日志\n1.0 preview-3\n新年快乐！！！🥳\n1.加入了美式英文支持，现在使用美式英文的用户可以无障碍使用了😆\n2.增加了设置界面\n3.预览界面更新刷新功能</string>
+    <string name="aboutHtmlroid">关于 Htmlroid</string>
+    <string name="save">保存</string>
+    <string name="open">打开</string>
+
+    <string name="languageMode">语言</string>
+    <string name="chooseLanguageSubtitle">选择应用的显示语言</string>
+    <string name="languageChinese">中文</string>
+    <string name="languageEnglish">English(US)</string>
+
+    <string name="fileOpened">文件已打开</string>
+    <string name="fileOpenFailed">打开文件失败</string>
+    <string name="fileSaved">文件已保存</string>
+    <string name="fileSaveFailed">保存文件失败</string>
+
+    <string name="openGithub">此项目的Github仓库</string>
+</resources>

@@ -1,20 +1,22 @@
 package com.herthuiry.htmlroid.app
 
 import android.annotation.SuppressLint
-import android.content.Context
-import android.graphics.Typeface
-import android.os.Bundle
 import android.app.Application
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.Configuration
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Bundle
 import android.util.Log
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import android.net.Uri
-import android.webkit.JsResult
-import android.webkit.WebChromeClient
-import android.webkit.JsPromptResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -24,36 +26,53 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.res.ResourcesCompat
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -67,17 +86,74 @@ import io.github.rosemoe.sora.langs.textmate.TextMateLanguage
 import io.github.rosemoe.sora.langs.textmate.registry.FileProviderRegistry
 import io.github.rosemoe.sora.langs.textmate.registry.GrammarRegistry
 import io.github.rosemoe.sora.langs.textmate.registry.ThemeRegistry
+import io.github.rosemoe.sora.langs.textmate.registry.model.ThemeModel
 import io.github.rosemoe.sora.langs.textmate.registry.provider.AssetsFileResolver
 import io.github.rosemoe.sora.widget.CodeEditor
-import io.github.rosemoe.sora.langs.textmate.registry.model.ThemeModel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.eclipse.tm4e.core.registry.IThemeSource
+import java.util.Locale
 import kotlin.time.Duration.Companion.milliseconds
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "htmlroid_settings"
+)
+
+class SettingsRepository(private val context: Context) {
+
+    private object Keys {
+        val DARK_THEME = booleanPreferencesKey("dark_theme")
+        val LANGUAGE = stringPreferencesKey("app_language")
+    }
+
+    suspend fun getDarkTheme(): Boolean {
+        val prefs = context.dataStore.data.first()
+        return prefs[Keys.DARK_THEME] ?: true
+    }
+    suspend fun getOrInitLanguage(): String {
+        val prefs = context.dataStore.data.first()
+        val saved = prefs[Keys.LANGUAGE]
+        if (!saved.isNullOrEmpty()) {
+            return saved
+        }
+
+        val deviceLocale = context.resources.configuration.locales[0]
+
+        val initialLanguage =
+            if (deviceLocale.language.equals("zh", ignoreCase = true)) "zh" else "en"
+
+        context.dataStore.edit { preferences ->
+            preferences[Keys.LANGUAGE] = initialLanguage
+        }
+        return initialLanguage
+    }
+
+    suspend fun setDarkTheme(isDark: Boolean) {
+        context.dataStore.edit { it[Keys.DARK_THEME] = isDark }
+    }
+
+    suspend fun setLanguage(language: String) {
+        context.dataStore.edit { it[Keys.LANGUAGE] = language }
+    }
+}
+
+private fun createLocalizedContext(base: Context, languageTag: String): Context {
+    val locale = Locale.forLanguageTag(languageTag)
+    Locale.setDefault(locale)
+
+    val config = Configuration(base.resources.configuration)
+    config.setLocale(locale)
+    val localizedResources = base.createConfigurationContext(config).resources
+
+    return object : ContextWrapper(base) {
+        override fun getResources() = localizedResources
+    }
+}
 
 class MainActivity : ComponentActivity() {
 
@@ -86,9 +162,57 @@ class MainActivity : ComponentActivity() {
 
         initEditor(applicationContext)
 
+        val settingsRepository = SettingsRepository(applicationContext)
+
         setContent {
-            HtmlroidTheme {
-                AppNavHost()
+            val scope = rememberCoroutineScope()
+            var isDarkTheme by remember { mutableStateOf<Boolean?>(null) }
+            var appLanguage by remember { mutableStateOf<String?>(null) }
+
+            LaunchedEffect(Unit) {
+                isDarkTheme = settingsRepository.getDarkTheme()
+                appLanguage = settingsRepository.getOrInitLanguage()
+            }
+
+            val currentDark = isDarkTheme
+            val currentLanguage = appLanguage
+
+            if (currentDark != null && currentLanguage != null) {
+                val localizedContext = remember(currentLanguage) {
+                    createLocalizedContext(this@MainActivity, currentLanguage)
+                }
+                val localizedConfiguration = remember(currentLanguage) {
+                    localizedContext.resources.configuration
+                }
+
+                CompositionLocalProvider(
+                    LocalContext provides localizedContext,
+                    LocalConfiguration provides localizedConfiguration
+                ) {
+                    HtmlroidTheme(isDarkTheme = currentDark) {
+                        Surface(
+                            modifier = Modifier.fillMaxSize(),
+                            color = MaterialTheme.colorScheme.background
+                        ) {
+                            AppNavHost(
+                                isDarkTheme = currentDark,
+                                appLanguage = currentLanguage,
+                                onThemeChange = { newTheme ->
+                                    isDarkTheme = newTheme
+                                    scope.launch {
+                                        settingsRepository.setDarkTheme(newTheme)
+                                    }
+                                },
+                                onLanguageChange = { newLanguage ->
+                                    appLanguage = newLanguage
+                                    scope.launch {
+                                        settingsRepository.setLanguage(newLanguage)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -123,10 +247,9 @@ class MainActivity : ComponentActivity() {
             themeRegistry.loadTheme(lightThemeModel)
 
             themeRegistry.setTheme("dark")
-
         } catch (e: Exception) {
             e.printStackTrace()
-            Log.e("Htmlroid", "主题加载失败: ${e.message}")
+            Log.e("Htmlroid", "Failed to load theme: ${e.message}")
         }
     }
 }
@@ -142,16 +265,18 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         private set
 
     private val _codeTextFlow = MutableStateFlow(codeText)
+
     init {
         loadDefaultHtml()
         viewModelScope.launch {
             _codeTextFlow
                 .debounce(500L.milliseconds)
                 .collect { latestText ->
-                    Log.d("Htmlroid","Autosave debounce:length${latestText.length}")
+                    Log.d("Htmlroid", "Autosave debounce:length${latestText.length}")
                 }
         }
     }
+
     private fun loadDefaultHtml() {
         viewModelScope.launch {
             val text = getDefaultHtmlFromAssets()
@@ -174,6 +299,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
     }
+
     fun updateCode(newText: String) {
         if (codeText != newText) {
             codeText = newText
@@ -189,10 +315,10 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     app.contentResolver.openInputStream(uri)
                         ?.bufferedReader()
                         ?.use { it.readText() }
-                        ?: error("无法打开输入流")
+                        ?: error("Failed to open input stream.")
                 } catch (e: Exception) {
                     e.printStackTrace()
-                    Log.e("Htmlroid", "打开文件失败: ${e.message}")
+                    Log.e("Htmlroid", "Failed to open file: ${e.message}")
                     null
                 }
             }
@@ -207,6 +333,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
     }
+
     fun saveToUri(uri: Uri, onResult: (Boolean) -> Unit = {}) {
         val snapshot = codeText
         viewModelScope.launch {
@@ -216,11 +343,11 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     app.contentResolver.openOutputStream(uri, "wt")
                         ?.bufferedWriter()
                         ?.use { it.write(snapshot) }
-                        ?: error("无法打开输出流")
+                        ?: error("Failed to open output stream.")
                     true
                 } catch (e: Exception) {
                     e.printStackTrace()
-                    Log.e("Htmlroid", "保存文件失败: ${e.message}")
+                    Log.e("Htmlroid", "Failed to save file: ${e.message}")
                     false
                 }
             }
@@ -232,12 +359,18 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 object Route {
     const val EDITOR = "editor"
     const val PREVIEW = "preview"
+    const val SETTING = "appsetting"
 }
 
 @Composable
-fun AppNavHost(viewModel: EditorViewModel = viewModel()) {
+fun AppNavHost(
+    viewModel: EditorViewModel = viewModel(),
+    isDarkTheme: Boolean,
+    appLanguage: String,
+    onThemeChange: (Boolean) -> Unit,
+    onLanguageChange: (String) -> Unit
+) {
     val navController = rememberNavController()
-    var isDarkTheme by rememberSaveable { mutableStateOf(true) }
 
     NavHost(
         navController = navController,
@@ -248,12 +381,8 @@ fun AppNavHost(viewModel: EditorViewModel = viewModel()) {
                 animationSpec = tween(300)
             )
         },
-        exitTransition = {
-            ExitTransition.None
-        },
-        popEnterTransition = {
-            EnterTransition.None
-        },
+        exitTransition = { ExitTransition.None },
+        popEnterTransition = { EnterTransition.None },
         popExitTransition = {
             slideOutOfContainer(
                 AnimatedContentTransitionScope.SlideDirection.End,
@@ -268,7 +397,7 @@ fun AppNavHost(viewModel: EditorViewModel = viewModel()) {
                 isDarkTheme = isDarkTheme,
                 onToggleTheme = { dark ->
                     ThemeRegistry.getInstance().setTheme(if (dark) "dark" else "light")
-                    isDarkTheme = dark
+                    onThemeChange(dark)
                 }
             )
         }
@@ -278,9 +407,17 @@ fun AppNavHost(viewModel: EditorViewModel = viewModel()) {
                 onClose = { navController.popBackStack() }
             )
         }
+        composable(Route.SETTING) {
+            AppSetting(
+                onClose = { navController.popBackStack() },
+                isDarkTheme = isDarkTheme,
+                onThemeChange = onThemeChange,
+                appLanguage = appLanguage,
+                onLanguageChange = onLanguageChange
+            )
+        }
     }
 }
-
 
 @Composable
 fun EditorScreen(
@@ -289,18 +426,22 @@ fun EditorScreen(
     isDarkTheme: Boolean,
     onToggleTheme: (Boolean) -> Unit
 ) {
+    val localizedResources = LocalResources.current
+
+    val localizedConfiguration = LocalConfiguration.current
+
     var showWelcomeDialog by remember { mutableStateOf(false) }
-
-    var message by remember { mutableStateOf<String?>(null) }
-
+    var messageRes by remember { mutableStateOf<Int?>(null) }
     var isMenuExpanded by remember { mutableStateOf(false) }
+
+    val uriHandler = LocalUriHandler.current
 
     val openLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
             viewModel.loadFromUri(uri) { success ->
-                message = if (success) "已打开文件" else "打开失败"
+                messageRes = if (success) R.string.fileOpened else R.string.fileOpenFailed
             }
         }
     }
@@ -310,7 +451,7 @@ fun EditorScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             viewModel.saveToUri(uri) { success ->
-                message = if (success) "已保存文件" else "保存失败"
+                messageRes = if (success) R.string.fileSaved else R.string.fileSaveFailed
             }
         }
     }
@@ -319,7 +460,7 @@ fun EditorScreen(
         modifier = Modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
-                title = { Text("Htmlroid") },
+                title = { Text(stringResource(R.string.app_name)) },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -329,7 +470,7 @@ fun EditorScreen(
                     IconButton(onClick = { navController.navigate(Route.PREVIEW) }) {
                         Icon(
                             imageVector = Icons.Default.PlayArrow,
-                            contentDescription = "运行",
+                            contentDescription = "Run",
                             tint = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
@@ -345,30 +486,36 @@ fun EditorScreen(
                             expanded = isMenuExpanded,
                             onDismissRequest = { isMenuExpanded = false }
                         ) {
-                            DropdownMenuItem(
-                                text = { Text("打开") },
-                                onClick = {
-                                    openLauncher.launch(arrayOf("text/html", "text/*"))
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("保存") },
-                                onClick = {
-                                    saveLauncher.launch("example.html")
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("关于") },
-                                onClick = {
-                                    showWelcomeDialog = true
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { if (isDarkTheme) Text("切换亮色主题") else Text("切换暗色主题") },
-                                onClick = {
-                                    onToggleTheme(!isDarkTheme)
-                                }
-                            )
+                            CompositionLocalProvider(LocalResources provides localizedResources, LocalConfiguration provides localizedConfiguration) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.open)) },
+                                    onClick = {
+                                        isMenuExpanded = false
+                                        openLauncher.launch(arrayOf("text/html", "text/*"))
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.save)) },
+                                    onClick = {
+                                        isMenuExpanded = false
+                                        saveLauncher.launch("example.html")
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.aboutHtmlroid)) },
+                                    onClick = {
+                                        isMenuExpanded = false
+                                        showWelcomeDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.settings)) },
+                                    onClick = {
+                                        isMenuExpanded = false
+                                        navController.navigate(Route.SETTING)
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -380,36 +527,42 @@ fun EditorScreen(
             viewModel = viewModel,
             isDarkTheme = isDarkTheme
         )
+
         if (showWelcomeDialog) {
             AlertDialog(
                 onDismissRequest = { showWelcomeDialog = false },
-                title = { Text("关于 Htmlroid") },
+                title = { Text(localizedResources.getString(R.string.aboutHtmlroid)) },
                 icon = {
                     Image(
                         painter = painterResource(id = R.drawable.app_icon),
-                        contentDescription = "App 图标",
-                        modifier = Modifier.size(48.dp),
+                        contentDescription = "App Icon",
+                        modifier = Modifier.size(48.dp)
                     )
                 },
-                text = { Text("Htmlroid 1.0 preview-2.1"+
-                        "\n更新日志"+
-                        "\n1.0 preview-2.1 我大体是又病了，把保存和打开写反了😵"+
-                        "\n别想了只是改了保存和打开😂") },
+                text = { Text(localizedResources.getString(R.string.changeLog)) },
                 confirmButton = {
                     TextButton(onClick = { showWelcomeDialog = false }) {
-                        Text("知道了")
+                        Text(localizedResources.getString(R.string.confirm))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        uriHandler.openUri("https://github.com/herthuiry/Htmlroid")
+                    }) {
+                        Text(localizedResources.getString(R.string.openGithub))
                     }
                 }
             )
         }
-        message?.let { msg ->
+
+        messageRes?.let { resId ->
             AlertDialog(
-                onDismissRequest = { message = null },
-                title = { Text("提示") },
-                text = { Text(msg) },
+                onDismissRequest = { messageRes = null },
+                title = { Text(localizedResources.getString(R.string.tips)) },
+                text = { Text(localizedResources.getString(resId)) },
                 confirmButton = {
-                    TextButton(onClick = { message = null }) {
-                        Text("知道了")
+                    TextButton(onClick = { messageRes = null }) {
+                        Text(localizedResources.getString(R.string.confirm))
                     }
                 }
             )
@@ -436,10 +589,16 @@ fun Editor(
         }
     }
 
-    // 👇 放在 remember 外面，和 codeEditor 同级
     LaunchedEffect(isDarkTheme) {
-        codeEditor.colorScheme =
-            TextMateColorScheme.create(ThemeRegistry.getInstance())
+        val themeName = if (isDarkTheme) "dark" else "light"
+        ThemeRegistry.getInstance().setTheme(themeName)
+
+        codeEditor.setEditorLanguage(
+            TextMateLanguage.create("text.html.basic", true)
+        )
+
+        val newColorScheme = TextMateColorScheme.create(ThemeRegistry.getInstance())
+        codeEditor.setColorScheme(newColorScheme)
         codeEditor.invalidate()
     }
 
@@ -471,36 +630,82 @@ fun Editor(
 @Composable
 fun EditorPreview() {
     HtmlroidTheme {
-        AppNavHost()
+        AppNavHost(
+            isDarkTheme = true,
+            appLanguage = "zh",
+            onThemeChange = {},
+            onLanguageChange = {}
+        )
     }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun HtmlPreview(htmlContext: String, onClose: () -> Unit){
+fun HtmlPreview(
+    htmlContext: String,
+    onClose: () -> Unit,
+) {
+    var isMenuExpanded by remember { mutableStateOf(false) }
+    var webView by remember { mutableStateOf<WebView?>(null) }
+
+    val localizedResources = LocalResources.current
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
-                title = { Text("预览") },
+                title = { Text(stringResource(R.string.preview)) },
                 navigationIcon = {
                     IconButton(onClick = onClose) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回"
+                            contentDescription = "Back",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                )
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    actionIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                ),
+                actions = {
+                    Box {
+                        IconButton(onClick = { isMenuExpanded = true }) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "More Options",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = isMenuExpanded,
+                            onDismissRequest = { isMenuExpanded = false }
+                        ) {
+                            CompositionLocalProvider(LocalResources provides localizedResources) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(id = R.string.refresh)) },
+                                    onClick = {
+                                        webView?.reload()
+                                        isMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
             )
         }
     ) { innerPadding ->
         AndroidView(
-            modifier = Modifier.padding(innerPadding).fillMaxSize(),
+            modifier = Modifier
+                .padding(innerPadding)
+                .fillMaxSize(),
             factory = { context ->
                 WebView(context).apply {
+                    webView = this
+
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.allowFileAccess = true
@@ -519,9 +724,11 @@ fun HtmlPreview(htmlContext: String, onClose: () -> Unit){
                             result: JsResult?
                         ): Boolean {
                             val dialog = android.app.AlertDialog.Builder(context)
-                                .setTitle("提示")
+                                .setTitle(context.getString(R.string.tips))
                                 .setMessage(message)
-                                .setPositiveButton("确定") { _, _ -> result?.confirm() }
+                                .setPositiveButton(context.getString(R.string.confirm)) { _, _ ->
+                                    result?.confirm()
+                                }
                                 .setCancelable(false)
                                 .create()
 
@@ -541,10 +748,14 @@ fun HtmlPreview(htmlContext: String, onClose: () -> Unit){
                             result: JsResult?
                         ): Boolean {
                             val dialog = android.app.AlertDialog.Builder(context)
-                                .setTitle("确认")
+                                .setTitle(R.string.confirm)
                                 .setMessage(message)
-                                .setPositiveButton("确定") { _, _ -> result?.confirm() }
-                                .setNegativeButton("取消") { _, _ -> result?.cancel() }
+                                .setPositiveButton(context.getString(R.string.confirm)) { _, _ ->
+                                    result?.confirm()
+                                }
+                                .setNegativeButton(context.getString(R.string.cancel)) { _, _ ->
+                                    result?.cancel()
+                                }
                                 .setCancelable(false)
                                 .create()
 
@@ -570,11 +781,13 @@ fun HtmlPreview(htmlContext: String, onClose: () -> Unit){
                             }
 
                             val dialog = android.app.AlertDialog.Builder(context)
-                                .setTitle("请输入")
+                                .setTitle(R.string.inputTips)
                                 .setMessage(message)
                                 .setView(input)
-                                .setPositiveButton("确定", null)
-                                .setNegativeButton("取消") { _, _ -> result?.cancel() }
+                                .setPositiveButton(context.getString(R.string.confirm), null)
+                                .setNegativeButton(context.getString(R.string.cancel)) { _, _ ->
+                                    result?.cancel()
+                                }
                                 .setCancelable(false)
                                 .create()
 
@@ -585,15 +798,20 @@ fun HtmlPreview(htmlContext: String, onClose: () -> Unit){
                             dialog.window?.setGravity(android.view.Gravity.CENTER)
 
                             dialog.show()
-                            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                                val text = input.text.toString()
-                                if (text.isBlank()) {
-                                    android.widget.Toast.makeText(context, "请输入内容", android.widget.Toast.LENGTH_SHORT).show()
-                                } else {
-                                    result?.confirm(text)
-                                    dialog.dismiss()
+                            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+                                .setOnClickListener {
+                                    val text = input.text.toString()
+                                    if (text.isBlank()) {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            context.getString(R.string.inputTips),
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    } else {
+                                        result?.confirm(text)
+                                        dialog.dismiss()
+                                    }
                                 }
-                            }
                             return true
                         }
                     }
@@ -613,4 +831,108 @@ fun HtmlPreview(htmlContext: String, onClose: () -> Unit){
             }
         )
     }
+}
+
+@Composable
+fun AppSetting(
+    onClose: () -> Unit,
+    isDarkTheme: Boolean,
+    onThemeChange: (Boolean) -> Unit,
+    appLanguage: String,
+    onLanguageChange: (String) -> Unit
+) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.settings)) },
+                navigationIcon = {
+                    IconButton(onClick = onClose) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            )
+        }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            item {
+                val selectedIndex = if (isDarkTheme) 1 else 0
+
+                SegmentedButtonListItem(
+                    title = stringResource(R.string.themeMode),
+                    subtitle = stringResource(R.string.chooseEditorThemeSubtitle),
+                    options = listOf(
+                        stringResource(R.string.light),
+                        stringResource(R.string.dark)
+                    ),
+                    selectedIndex = selectedIndex,
+                    onSelected = { newIndex ->
+                        onThemeChange(newIndex == 1)
+                    }
+                )
+            }
+
+            item {
+                val selectedLanguageIndex = if (appLanguage == "zh") 0 else 1
+
+                SegmentedButtonListItem(
+                    title = stringResource(R.string.languageMode),
+                    subtitle = stringResource(R.string.chooseLanguageSubtitle),
+                    options = listOf(
+                        stringResource(R.string.languageChinese),
+                        stringResource(R.string.languageEnglish)
+                    ),
+                    selectedIndex = selectedLanguageIndex,
+                    onSelected = { newIndex ->
+                        val newLanguage = if (newIndex == 0) "zh" else "en"
+                        if (newLanguage != appLanguage) {
+                            onLanguageChange(newLanguage)
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun SegmentedButtonListItem(
+    title: String,
+    subtitle: String,
+    options: List<String>,
+    selectedIndex: Int,
+    onSelected: (Int) -> Unit
+) {
+    ListItem(
+        headlineContent = { Text(title) },
+        supportingContent = { Text(subtitle) },
+        trailingContent = {
+            SingleChoiceSegmentedButtonRow {
+                options.forEachIndexed { index, option ->
+                    SegmentedButton(
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = index,
+                            count = options.size
+                        ),
+                        selected = index == selectedIndex,
+                        onClick = { onSelected(index) }
+                    ) {
+                        Text(text = option)
+                    }
+                }
+            }
+        }
+    )
 }
